@@ -1,0 +1,54 @@
+name: FSOCIETY VPN
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extraer
+        run: unzip -q FSOCIETY-VPN-GitHub.zip -d extracted
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compilar
+        env:
+          SIGN: ${{ secrets.FS_VPN_SIGN }}
+          FS_BUILD: ${{ github.run_number }}
+        run: |
+          if [ -n "$SIGN" ]; then
+            FS_KEYSTORE_PASS=$(printf '%s\n' "$SIGN" | head -n 1 | tr -d '\r')
+            echo "::add-mask::$FS_KEYSTORE_PASS"
+            printf '%s\n' "$SIGN" | tail -n +2 | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/firma.p12"
+            export FS_KEYSTORE_PASS FS_KEYSTORE="$RUNNER_TEMP/firma.p12"
+          fi
+          cd extracted/FSOCIETY-VPN-Android
+          gradle assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/FSOCIETY-VPN.apk"
+          cd "$GITHUB_WORKSPACE"
+          sha256sum FSOCIETY-VPN.apk | tee FSOCIETY-VPN.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FSOCIETY-VPN
+          path: |
+            FSOCIETY-VPN.apk
+            FSOCIETY-VPN.apk.sha256
+      - name: Publicar
+        env:
+          SIGN: ${{ secrets.FS_VPN_SIGN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$SIGN" ]; then
+            gh release create "vpn-1.0.${{ github.run_number }}" FSOCIETY-VPN.apk FSOCIETY-VPN.apk.sha256 -t "FSOCIETY VPN 1.0.${{ github.run_number }}" -n "APK para Android 10 o superior"
+          fi
